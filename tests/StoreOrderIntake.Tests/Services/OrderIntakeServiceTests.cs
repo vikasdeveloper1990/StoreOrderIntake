@@ -1,11 +1,12 @@
-using StoreOrderIntake.Data;
-using StoreOrderIntake.Intake;
-using static StoreOrderIntake.Rules.ReasonCodes;
+using StoreOrderIntake.Models.Domain;
+using StoreOrderIntake.Models.Entities;
+using StoreOrderIntake.Services;
+using static StoreOrderIntake.Models.Domain.ReasonCodes;
 using static StoreOrderIntake.Tests.TestData;
 
-namespace StoreOrderIntake.Tests.Intake;
+namespace StoreOrderIntake.Tests.Services;
 
-public class IntakeProcessorTests
+public class OrderIntakeServiceTests
 {
     [Fact]
     public async Task Accepted_order_is_saved_and_counted()

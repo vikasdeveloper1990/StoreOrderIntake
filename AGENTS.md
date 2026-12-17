@@ -9,10 +9,12 @@ saves the order, the decision and the committed load, and publishes `OrderAccept
 It also serves `GET /stores/{storeId}/capacity/{date}`.
 
 ## Layout
-- `src/StoreOrderIntake/Rules`: business rules (`CapacityResolver`, `CarrierDeadlines`, `OrderEvaluator`). No database or clock access.
-- `src/StoreOrderIntake/Intake`: `IntakeProcessor` (one transaction per message), `IntakeWorker` (partitioned consumers), `DecisionPublisher` (outbox → file)
-- `src/StoreOrderIntake/Data`: EF Core SQLite model
-- `src/StoreOrderIntake/Controllers`: `CapacityController`, the only endpoint (`GET /stores/{storeId}/capacity/{date}`)
+- `src/StoreOrderIntake/Controllers`: `CapacityController`, the only endpoint (`GET /stores/{storeId}/capacity/{date}`). It calls `ICapacityService` only.
+- `src/StoreOrderIntake/Services`: `CapacityService`, `OrderIntakeService` (one transaction per message), `FileDecisionPublisher`. Each has an interface and is registered in `Program.cs`.
+- `src/StoreOrderIntake/Rules`: business rules (`CapacityResolver`, `CarrierDeadlineCalculator`, `OrderEvaluator`). No database or clock access.
+- `src/StoreOrderIntake/Workers`: `IntakeWorker` (reads the OMS messages, partitioned consumers), `OutboxWorker` (publishes decision events)
+- `src/StoreOrderIntake/Models`: plain data types, one per file: `Api`, `Config`, `Domain`, `Entities`, `Messages`
+- `src/StoreOrderIntake/Data`: EF Core `DbContext`
 - `tests/StoreOrderIntake.Tests`: xUnit tests. `ProvidedMessagesTests` pins the outcome of every message in `data/order-messages.json`.
 - `data/`: the provided inputs. **Do not edit them.**
 
@@ -27,5 +29,6 @@ It also serves `GET /stores/{storeId}/capacity/{date}`.
 
 ## Style
 - Write simple, readable code. Don't add abstractions that aren't needed.
+- Controllers call services, never the `DbContext`. Models hold data, not logic.
 - Every behaviour change needs a test. Run `dotnet test` before committing.
 - Record new assumptions in `README.md` → Assumptions.

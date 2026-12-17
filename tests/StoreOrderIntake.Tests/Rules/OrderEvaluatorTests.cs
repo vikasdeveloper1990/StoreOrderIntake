@@ -1,5 +1,6 @@
+using StoreOrderIntake.Models.Domain;
 using StoreOrderIntake.Rules;
-using static StoreOrderIntake.Rules.ReasonCodes;
+using static StoreOrderIntake.Models.Domain.ReasonCodes;
 using static StoreOrderIntake.Tests.TestData;
 
 namespace StoreOrderIntake.Tests.Rules;

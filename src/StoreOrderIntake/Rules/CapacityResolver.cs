@@ -1,16 +1,7 @@
-using StoreOrderIntake.Configuration;
+using StoreOrderIntake.Models.Config;
+using StoreOrderIntake.Models.Domain;
 
 namespace StoreOrderIntake.Rules;
-
-public enum CapacitySource
-{
-    Base,
-    Override,
-    ShutOff,
-    None, // no base schedule is effective yet
-}
-
-public record ResolvedCapacity(int MaxOrders, int MaxItems, CapacitySource Source);
 
 public static class CapacityResolver
 {

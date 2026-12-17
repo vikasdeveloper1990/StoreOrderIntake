@@ -1,7 +1,8 @@
-using StoreOrderIntake.Intake;
-using StoreOrderIntake.Tests.Intake;
-using static StoreOrderIntake.Intake.IntakeOutcome;
-using static StoreOrderIntake.Rules.ReasonCodes;
+using StoreOrderIntake.Models.Domain;
+using StoreOrderIntake.Services;
+using StoreOrderIntake.Tests.Services;
+using static StoreOrderIntake.Models.Domain.IntakeOutcome;
+using static StoreOrderIntake.Models.Domain.ReasonCodes;
 
 namespace StoreOrderIntake.Tests;
 

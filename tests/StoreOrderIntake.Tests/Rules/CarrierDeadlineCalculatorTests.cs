@@ -3,7 +3,7 @@ using static StoreOrderIntake.Tests.TestData;
 
 namespace StoreOrderIntake.Tests.Rules;
 
-public class CarrierDeadlinesTests
+public class CarrierDeadlineCalculatorTests
 {
     [Theory]
     // Detroit before DST ends on 2026-11-01 (EDT, UTC-4)
@@ -16,7 +16,7 @@ public class CarrierDeadlinesTests
     [InlineData("245", "PARCEL", "2026-11-25", "2026-11-25T11:00:00-06:00", "2026-11-25T11:30:00-06:00")]
     public void Deadlines_are_local_store_time_on_the_ship_date(string store, string carrier, string shipDate, string cutoff, string staging)
     {
-        var deadlines = CarrierDeadlines.Calculate(Config.FindCarrier(carrier)!, Date(shipDate), Store(store).GetTimeZone());
+        var deadlines = CarrierDeadlineCalculator.Calculate(Config.FindCarrier(carrier)!, Date(shipDate), Store(store).GetTimeZone());
 
         Assert.Equal(DateTimeOffset.Parse(cutoff), deadlines.OrderCutoff);
         Assert.Equal(DateTimeOffset.Parse(cutoff).Offset, deadlines.OrderCutoff.Offset);

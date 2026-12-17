@@ -15,7 +15,7 @@ Prerequisite: the **.NET 10 SDK**. Nothing else is needed: no Docker, no Azure a
 dotnet run --project src/StoreOrderIntake
 ```
 
-On startup the app recreates its SQLite database (`src/StoreOrderIntake/intake.db`), queues the messages in
+On startup the app recreates its SQLite database (`src/StoreOrderIntake/intake.db`) and clears the decisions file, queues the messages in
 `data/order-messages.json`, processes them, and serves the read API on **http://localhost:5199**.
 The file stands in for the OMS queue.
 
@@ -95,12 +95,12 @@ There are 14 decision events. The duplicate and the stale message publish nothin
 
 ### Key design decisions and trade-offs
 
-- **One project, plain folders.** `Rules/` holds the business rules, `Intake/` the consumer, `Data/` the EF Core model and `Controllers/` the read API. I kept it to one project because the service is small; the rules have no database or clock dependency, so they could move to their own library later.
+- **One project, layered by folder.** The controller only calls `ICapacityService`. The services own the data access and the workflow, `Rules/` holds the business rules, and `Models/` holds plain data types (one per file). Each service sits behind an interface and is injected, so it can be replaced or faked. EF Core's `DbContext` is used directly inside the services rather than through a repository layer, since it already acts as a unit of work. I kept it to one project because the service is small; the rules have no database or clock dependency, so they could move to their own library later.
 - **The rules are plain functions.** `OrderEvaluator.Evaluate(order, sentAt, committedOrders, committedItems)` reads no clock and touches no database. That makes it easy to unit test and to change in a live session. It checks every rule and returns every failing code.
 - **Time zones:** cutoffs are worked out as wall-clock time in the store's IANA time zone on the ship date (`TimeZoneInfo`), so daylight saving is handled. `sentAt` is the only "now".
-- **One transaction per message.** `IntakeProcessor` checks the messageId (duplicates), checks the version (stale), gives back the capacity held by the order's previous version, decides, and then saves the order, the committed load, the processed messageId and the decision event together. On SQLite the transaction starts with `BEGIN IMMEDIATE`, so writes are applied one at a time and two orders can never both take the last slot. A test races 30 parallel orders for 3 slots.
+- **One transaction per message.** `OrderIntakeService` checks the messageId (duplicates), checks the version (stale), gives back the capacity held by the order's previous version, decides, and then saves the order, the committed load, the processed messageId and the decision event together. On SQLite the transaction starts with `BEGIN IMMEDIATE`, so writes are applied one at a time and two orders can never both take the last slot. A test races 30 parallel orders for 3 slots.
 - **Parallel, but ordered where it matters.** `IntakeWorker` sends each message to one of N partitions by **store + ship date**. Partitions run in parallel, and each partition handles its messages in arrival order, which is how Service Bus sessions behave. Trade-off: a single busy store and date (Black Friday) gets one consumer, but those orders compete for the same slots and can't be decided in parallel anyway.
-- **Outbox for decisions.** Each decision event is saved in the same transaction as the decision, and `DecisionPublisher` publishes pending events to a JSON-lines file. A decision is never published without being saved, and never lost after it is saved. Delivery is at-least-once, so OMS should dedupe on `(orderId, version)`.
+- **Outbox for decisions.** Each decision event is saved in the same transaction as the decision, and `OutboxWorker` publishes pending events through `IDecisionPublisher`. Today that is `FileDecisionPublisher`, which writes a JSON-lines file. Moving to Service Bus means adding one new implementation and registering it. A decision is never published without being saved, and never lost after it is saved. Delivery is at-least-once, so OMS should dedupe on `(orderId, version)`.
 - **SQLite with EF Core:** no setup, but real transactions and keys. Trade-offs: one writer at a time, and `EnsureCreated` instead of migrations. Both change in production (see Azure).
 - **Left out on purpose** (time-boxed): Blazor UI, authentication, config reload, cancellations, and metrics beyond logs.
 
@@ -112,7 +112,7 @@ OMS ──► Service Bus queue "order-intake" (sessions = storeId|shipDate, dup
           ▼
    Azure Functions (isolated worker, .NET 10)  ──►  Azure SQL (orders, committed_load, inbox, outbox)
    - session trigger: 1 session = 1 bucket          │
-   - same IntakeProcessor + domain                  ▼
+   - same OrderIntakeService + rules                ▼
                                     Outbox relay ──► Service Bus topic "order-decisions" ──► OMS subscription
    Container App / App Service: read API (GET /stores/.../capacity/...) ──► Azure SQL read replica
    App Configuration: capacity config (shut-offs pushed without deploys) · Key Vault · Managed Identity · App Insights (OpenTelemetry)
@@ -138,13 +138,14 @@ Running it in production would also need:
 
 ```
 src/StoreOrderIntake/
-  Configuration/   capacity-config.json model
-  Rules/           CapacityResolver, CarrierDeadlines, OrderEvaluator (business rules, no I/O)
-  Intake/          OmsMessage, IntakeProcessor (one transaction per message), IntakeWorker, DecisionPublisher
-  Data/            EF Core DbContext and tables
-  Controllers/     CapacityController: GET /stores/{storeId}/capacity/{date}
-  Program.cs       wiring and startup (creates the database, queues the OMS messages)
-tests/StoreOrderIntake.Tests/   rules, processor, provided-messages and API tests
+  Controllers/     CapacityController: GET /stores/{storeId}/capacity/{date}, calls ICapacityService
+  Services/        CapacityService, OrderIntakeService (one transaction per message), FileDecisionPublisher, each behind an interface
+  Rules/           CapacityResolver, CarrierDeadlineCalculator, OrderEvaluator (business rules, no I/O)
+  Workers/         IntakeWorker (reads OMS messages, partitioned consumers), OutboxWorker (publishes decision events)
+  Models/          Api (responses), Config (capacity-config.json), Domain, Entities (EF tables), Messages (OMS contract)
+  Data/            EF Core DbContext
+  Program.cs       dependency injection and startup
+tests/StoreOrderIntake.Tests/   rules, intake service, provided-messages and API tests
 data/            provided assessment inputs (unchanged)
 docs/ai/         AI usage notes and key prompts
 AGENTS.md        context file for AI assistants (CLAUDE.md and .github/copilot-instructions.md point to it)

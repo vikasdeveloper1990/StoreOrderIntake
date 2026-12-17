@@ -1,4 +1,5 @@
-using StoreOrderIntake.Configuration;
+using StoreOrderIntake.Models.Config;
+using StoreOrderIntake.Models.Domain;
 using StoreOrderIntake.Rules;
 using static StoreOrderIntake.Tests.TestData;
 

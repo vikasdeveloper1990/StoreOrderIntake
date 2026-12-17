@@ -1,6 +1,7 @@
 using System.Text.Json;
-using StoreOrderIntake.Configuration;
-using StoreOrderIntake.Intake;
+using StoreOrderIntake.Models.Config;
+using StoreOrderIntake.Models.Domain;
+using StoreOrderIntake.Models.Messages;
 using StoreOrderIntake.Rules;
 
 namespace StoreOrderIntake.Tests;

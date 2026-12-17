@@ -1,31 +1,25 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using StoreOrderIntake.Data;
+using StoreOrderIntake.Models.Domain;
+using StoreOrderIntake.Models.Entities;
+using StoreOrderIntake.Models.Messages;
 using StoreOrderIntake.Rules;
 
-namespace StoreOrderIntake.Intake;
-
-public enum IntakeOutcome
-{
-    Accepted,
-    Rejected,
-    Duplicate, // messageId already processed
-    Stale,     // an equal or newer version of the order is already stored
-    Invalid,   // envelope unusable (no id, version, sentAt or known type)
-}
-
-public record IntakeResult(string? MessageId, string? OrderId, IntakeOutcome Outcome, List<string> ReasonCodes);
+namespace StoreOrderIntake.Services;
 
 /// <summary>
 /// Processes one OMS message inside a single transaction, so it is safe with redeliveries and parallel
 /// consumers. It checks the messageId, checks the version, decides, and saves the order, the committed
 /// load and the decision event together.
 /// </summary>
-public class IntakeProcessor(IDbContextFactory<IntakeDbContext> dbFactory, OrderEvaluator evaluator, ILogger<IntakeProcessor> logger)
+public class OrderIntakeService(IDbContextFactory<IntakeDbContext> dbFactory, OrderEvaluator evaluator, ILogger<OrderIntakeService> logger)
+    : IOrderIntakeService
 {
     public async Task<IntakeResult> ProcessAsync(OmsMessage message, CancellationToken ct = default)
     {
-        var envelopeError = message.GetEnvelopeError();
+        var envelopeError = GetEnvelopeError(message);
         if (envelopeError != null)
         {
             logger.LogWarning("Dropping message {MessageId}: {Error}", message.MessageId, envelopeError);
@@ -68,7 +62,7 @@ public class IntakeProcessor(IDbContextFactory<IntakeDbContext> dbFactory, Order
 
     private async Task<IntakeResult> DecideAsync(IntakeDbContext db, OmsMessage message, OrderRecord? existing, CancellationToken ct)
     {
-        var order = message.ToOrder();
+        var order = ToOrder(message);
 
         // The new version replaces the old one, so give back the capacity the old version was holding.
         if (existing?.Status == OrderStatus.Accepted)
@@ -130,5 +124,32 @@ public class IntakeProcessor(IDbContextFactory<IntakeDbContext> dbFactory, Order
 
         var outcome = decision.Accepted ? IntakeOutcome.Accepted : IntakeOutcome.Rejected;
         return new IntakeResult(message.MessageId, message.OrderId, outcome, decision.ReasonCodes);
+    }
+
+    /// <summary>
+    /// Returns why the message can't be processed at all, or null if it can. A message that fails here has
+    /// no usable id, version or time, so it can't be tied to an order version and is dropped and logged.
+    /// </summary>
+    private static string? GetEnvelopeError(OmsMessage message)
+    {
+        if (string.IsNullOrWhiteSpace(message.MessageId)) return "Missing messageId";
+        if (string.IsNullOrWhiteSpace(message.OrderId)) return "Missing orderId";
+        if (message.Version is null or < 1) return "Missing or invalid version";
+        if (message.SentAt == null) return "Missing sentAt";
+        if (message.Type is not ("OrderCreated" or "OrderUpdated")) return $"Unsupported type '{message.Type}'";
+        return null;
+    }
+
+    /// <summary>OrderCreated and OrderUpdated both carry the full order, so both map the same way.</summary>
+    private static Order ToOrder(OmsMessage message)
+    {
+        var payload = message.Payload;
+        DateOnly? shipDate = DateOnly.TryParseExact(payload?.ShipDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+
+        var items = payload?.Items?.Select(i => new OrderLine(i.Sku, i.Qty)).ToList() ?? [];
+
+        return new Order(payload?.StoreId, payload?.Carrier, shipDate, items);
     }
 }

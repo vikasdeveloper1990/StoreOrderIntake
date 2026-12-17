@@ -3,10 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using StoreOrderIntake.Data;
-using StoreOrderIntake.Intake;
+using StoreOrderIntake.Models.Domain;
+using StoreOrderIntake.Models.Entities;
+using StoreOrderIntake.Models.Messages;
+using StoreOrderIntake.Services;
 using StoreOrderIntake.Rules;
 
-namespace StoreOrderIntake.Tests.Intake;
+namespace StoreOrderIntake.Tests.Services;
 
 /// <summary>
 /// A real SQLite database file for one test. It is a file rather than in-memory so that parallel calls
@@ -23,11 +26,11 @@ public sealed class TestDatabase : IAsyncDisposable
         using var db = Factory.CreateDbContext();
         db.Database.EnsureCreated();
 
-        Processor = new IntakeProcessor(Factory, new OrderEvaluator(TestData.Config), NullLogger<IntakeProcessor>.Instance);
+        Processor = new OrderIntakeService(Factory, new OrderEvaluator(TestData.Config), NullLogger<OrderIntakeService>.Instance);
     }
 
     public IDbContextFactory<IntakeDbContext> Factory { get; }
-    public IntakeProcessor Processor { get; }
+    public OrderIntakeService Processor { get; }
 
     public Task<IntakeResult> SendAsync(OmsMessage message) => Processor.ProcessAsync(message);
 

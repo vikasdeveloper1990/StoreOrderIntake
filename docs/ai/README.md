@@ -31,6 +31,9 @@ transaction), so any assistant changing the code later keeps them.
   code, and it was rewritten as one project with plain folders. The behaviour and edge-case coverage stayed the
   same: the same 16 outcomes, and more tests (57 → 68, then 65 after the endpoints that were not asked for were removed). Removing the retry loop was checked by running the full
   suite 5 times in a row.
+- **Layering was too thin after the simplification.** The capacity controller used the `DbContext` directly and
+  models were mixed into the classes that used them. On review I asked for a service layer behind interfaces and a
+  `Models/` folder with one type per file. The tests were only renamed, and all 65 still pass.
 - **Visibility.** A test called an `internal` helper before `InternalsVisibleTo` was added. The compiler caught it.
 - **Its own output was mixed into the repo.** When the session moved into this folder, the app copied the planning
   notes into the repo root. They were removed, because a hand-written "answer key" next to the code isn't evidence the

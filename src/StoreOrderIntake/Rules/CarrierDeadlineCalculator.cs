@@ -1,10 +1,10 @@
 using System.Globalization;
-using StoreOrderIntake.Configuration;
+using StoreOrderIntake.Models.Config;
+using StoreOrderIntake.Models.Domain;
 
 namespace StoreOrderIntake.Rules;
 
-/// <summary>Both values carry the store's UTC offset for that date. Use <c>.UtcDateTime</c> for UTC.</summary>
-public record CarrierDeadlines(DateTimeOffset OrderCutoff, DateTimeOffset StagingDeadline)
+public static class CarrierDeadlineCalculator
 {
     /// <summary>
     /// Deadlines are wall-clock times in the store's time zone on the ship date, so daylight saving is
