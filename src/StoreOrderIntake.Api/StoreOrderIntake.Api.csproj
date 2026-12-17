@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StoreOrderIntake.Infrastructure\StoreOrderIntake.Infrastructure.csproj" />
+    <ProjectReference Include="..\StoreOrderIntake.Domain\StoreOrderIntake.Domain.csproj" />
+  </ItemGroup>
+
+  <!-- The provided assessment data ships with the app so it runs with no setup. -->
+  <ItemGroup>
+    <None Include="..\..\data\*.json" Link="data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StoreOrderIntake.Tests" />
+  </ItemGroup>
+
+</Project>
