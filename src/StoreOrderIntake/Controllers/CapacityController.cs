@@ -1,9 +1,10 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using StoreOrderIntake.Configuration;
 using StoreOrderIntake.Data;
 using StoreOrderIntake.Rules;
 
-namespace StoreOrderIntake.Api;
+namespace StoreOrderIntake.Controllers;
 
 public record CapacityResponse(
     string StoreId,
@@ -25,15 +26,19 @@ public record CarrierDeadlineResponse(
     DateTimeOffset StagingDeadlineLocal,
     DateTime StagingDeadlineUtc);
 
-public static class CapacityEndpoint
+[ApiController]
+[Route("stores/{storeId}/capacity")]
+public class CapacityController(CapacityConfig config, IDbContextFactory<IntakeDbContext> dbFactory) : ControllerBase
 {
-    /// <summary>GET /stores/{storeId}/capacity/{date}</summary>
-    public static async Task<IResult> GetCapacity(
-        string storeId, DateOnly date, CapacityConfig config, IDbContextFactory<IntakeDbContext> dbFactory, CancellationToken ct)
+    /// <summary>Resolved capacity, committed load, remaining capacity and carrier deadlines for a store and date.</summary>
+    [HttpGet("{date}")]
+    [ProducesResponseType<CapacityResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CapacityResponse>> Get(string storeId, DateOnly date, CancellationToken ct)
     {
         var store = config.FindStore(storeId);
         if (store == null)
-            return Results.NotFound();
+            return NotFound();
 
         var capacity = CapacityResolver.Resolve(store, date);
 
@@ -58,7 +63,7 @@ public static class CapacityEndpoint
             })
             .ToList();
 
-        return Results.Ok(new CapacityResponse(
+        return new CapacityResponse(
             storeId,
             date,
             capacity.Source,
@@ -68,6 +73,6 @@ public static class CapacityEndpoint
             committedItems,
             RemainingOrders: Math.Max(0, capacity.MaxOrders - committedOrders),
             RemainingItems: Math.Max(0, capacity.MaxItems - committedItems),
-            carriers));
+            carriers);
     }
 }

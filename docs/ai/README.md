@@ -16,7 +16,7 @@ transaction), so any assistant changing the code later keeps them.
   `ProvidedMessagesTests`.
 - **Listing the ambiguities.** It drafted the assumptions and product-owner questions (update-before-create, partial
   acceptance, inclusive cutoff, invalid messages, shut-off codes). I chose each policy.
-- **Scaffolding and boilerplate:** EF model, hosted services, minimal API endpoints, `WebApplicationFactory` tests.
+- **Scaffolding and boilerplate:** EF model, hosted services, the API controller, `WebApplicationFactory` tests.
 - **Concurrency design:** the messageId check, the version check and the outbox in one transaction, partitioned
   consumers as a stand-in for Service Bus sessions, and tests that race 30 orders for 3 slots.
 
@@ -29,7 +29,7 @@ transaction), so any assistant changing the code later keeps them.
   for partitions, retry loops, an optimistic-concurrency token on top of a transaction that already serialized
   writes, a separate audit-log table, an in-memory bus and five endpoints. I asked for production-style, readable
   code, and it was rewritten as one project with plain folders. The behaviour and edge-case coverage stayed the
-  same: the same 16 outcomes, and more tests (57 → 68). Removing the retry loop was checked by running the full
+  same: the same 16 outcomes, and more tests (57 → 68, then 65 after the endpoints that were not asked for were removed). Removing the retry loop was checked by running the full
   suite 5 times in a row.
 - **Visibility.** A test called an `internal` helper before `InternalsVisibleTo` was added. The compiler caught it.
 - **Its own output was mixed into the repo.** When the session moved into this folder, the app copied the planning
@@ -45,5 +45,5 @@ transaction), so any assistant changing the code later keeps them.
 3. **Concurrency tests were run repeatedly** (5 runs in a row) to make sure they were not flaky. They cover 30-way
    contention for 3 slots, 20 concurrent redeliveries, and 10 concurrent versions of one order.
 4. **Manual run.** `dotnet run`, then checking the app log (all 16 outcomes), `GET /stores/101/capacity/2026-11-23`
-   (cutoff `11:00-05:00` / `16:00Z`), `GET /orders/O-1003` (v2 kept) and `out/decisions.jsonl` (14 events).
+   (cutoff `11:00-05:00` / `16:00Z`), Swagger UI at `/swagger`, and `out/decisions.jsonl` (14 events).
 5. **Warnings are errors** (`Directory.Build.props`), so nothing compiles with nullable or other warnings.

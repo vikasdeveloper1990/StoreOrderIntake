@@ -5,7 +5,7 @@ consumes OMS messages (at-least-once, possibly duplicated or out of order, proce
 enforces store capacity and carrier rules, persists each order with its decision and the committed
 load per store and date, and publishes `OrderAccepted` / `OrderRejected` so OMS can re-route quickly.
 
-.NET 10 · ASP.NET Core minimal APIs · `BackgroundService` · EF Core + SQLite · xUnit
+.NET 10 · ASP.NET Core Web API (controllers) · `BackgroundService` · EF Core + SQLite · xUnit
 
 ## Run it
 
@@ -16,13 +16,14 @@ dotnet run --project src/StoreOrderIntake
 ```
 
 On startup the app recreates its SQLite database (`src/StoreOrderIntake/intake.db`), queues the messages in
-`data/order-messages.json`, processes them, and serves on **http://localhost:5199**:
+`data/order-messages.json`, processes them, and serves the read API on **http://localhost:5199**.
+The file stands in for the OMS queue.
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /stores/{storeId}/capacity/{date}` | Resolved capacity and where it came from (`Base` / `Override` / `ShutOff` / `None`), committed load, remaining capacity, and each carrier's **order cutoff** and **staging deadline** in local time (with offset) and UTC |
-| `POST /messages` | Send an OMS message, to simulate OMS |
-| `GET /orders/{orderId}` | Latest version of an order and its decision |
+`GET /stores/{storeId}/capacity/{date}` returns the resolved capacity and where it came from (`Base` / `Override` / `ShutOff` / `None`),
+the committed load, the remaining capacity, and each carrier's **order cutoff** and **staging deadline** in local time (with offset) and UTC.
+An unknown store returns 404, and a bad date returns 400.
+
+Swagger UI is at **http://localhost:5199/swagger**, and the OpenAPI document is at `/openapi/v1.json`.
 
 Published decisions (`OrderAccepted` / `OrderRejected`) are appended to `src/StoreOrderIntake/out/decisions.jsonl`.
 [`StoreOrderIntake.http`](src/StoreOrderIntake/StoreOrderIntake.http) has ready-made requests. Settings are in `appsettings.json`.
@@ -37,11 +38,11 @@ curl http://localhost:5199/stores/101/capacity/2026-11-23
 dotnet test
 ```
 
-There are 68 tests:
+There are 65 tests:
 - **Rules:** capacity precedence and effective dating, DST and time zones, the cutoff boundary, every reason code, multiple codes together, and invalid orders.
 - **Processor, on a real SQLite file:** duplicates, stale versions, an update before its create, updates that grow, move or no longer fit, a rejected order accepted by a later update, unusable messages, the decision events, and parallel contention.
 - **Provided messages:** all 16 messages replayed in order, plus the final committed load. Replaying the feed a second time changes nothing.
-- **API:** the whole app via `WebApplicationFactory`, including the capacity response, 400 and 404 responses, and posting a message.
+- **API:** the whole app via `WebApplicationFactory`, including the capacity response, the 400 and 404 responses, and the OpenAPI document.
 
 ## Outcome of every message in `order-messages.json`
 
@@ -87,14 +88,14 @@ There are 14 decision events. The duplicate and the stale message publish nothin
 | **What "late" means** | Late means `sentAt` **after** the cutoff. Exactly at the cutoff is on time. A ship date already in the past is always late (`PAST_CUTOFF`). The staging deadline is reported but not enforced | Is the cutoff inclusive? Should processing delay count, for example a message that arrives hours after `sentAt`? |
 | **Shut-off reason codes** | A shut-off reports `STORE_SHUT_OFF` instead of the two capacity codes it causes. Other failures, such as cutoff or carrier, are still listed | Does OMS want the derived capacity codes as well? |
 | **Zero capacity (Sunday, no schedule)** | Reported as capacity codes, not `STORE_SHUT_OFF` | — |
-| **Invalid messages** (m-015) | If the envelope is usable, the order is **rejected** with the new codes `UNKNOWN_STORE` / `INVALID_ORDER` (qty ≤ 0, no items, missing carrier, bad date), so OMS can re-route it. If the envelope is unusable (no id, version, sentAt, or an unknown type), the message is **logged and dropped** with no state change. In Azure it would go to the dead-letter queue. A message that isn't valid JSON gets a 400 from `POST /messages` | Can we add codes to the contract? Should invalid orders go to a DLQ instead? |
+| **Invalid messages** (m-015) | If the envelope is usable, the order is **rejected** with the new codes `UNKNOWN_STORE` / `INVALID_ORDER` (qty ≤ 0, no items, missing carrier, bad date), so OMS can re-route it. If the envelope is unusable (no id, version, sentAt, or an unknown type), the message is **logged and dropped** with no state change. In Azure it would go to the dead-letter queue. | Can we add codes to the contract? Should invalid orders go to a DLQ instead? |
 | **Duplicate delivery** | No state change and no new event. The outbox already guarantees the original event goes out | — |
 | **Config changes** | Config is loaded once at startup. A shut-off added after orders were accepted doesn't revoke them. The API then shows committed load above capacity, with remaining capacity 0 | Should a late shut-off reject already-accepted orders? |
 | **Cancellations** | Not in the feed, so not modelled. It would be a new message type that releases load | — |
 
 ### Key design decisions and trade-offs
 
-- **One project, plain folders.** `Rules/` holds the business rules, `Intake/` the consumer, `Data/` the EF Core model and `Api/` the read endpoint. I kept it to one project because the service is small; the rules have no database or clock dependency, so they could move to their own library later.
+- **One project, plain folders.** `Rules/` holds the business rules, `Intake/` the consumer, `Data/` the EF Core model and `Controllers/` the read API. I kept it to one project because the service is small; the rules have no database or clock dependency, so they could move to their own library later.
 - **The rules are plain functions.** `OrderEvaluator.Evaluate(order, sentAt, committedOrders, committedItems)` reads no clock and touches no database. That makes it easy to unit test and to change in a live session. It checks every rule and returns every failing code.
 - **Time zones:** cutoffs are worked out as wall-clock time in the store's IANA time zone on the ship date (`TimeZoneInfo`), so daylight saving is handled. `sentAt` is the only "now".
 - **One transaction per message.** `IntakeProcessor` checks the messageId (duplicates), checks the version (stale), gives back the capacity held by the order's previous version, decides, and then saves the order, the committed load, the processed messageId and the decision event together. On SQLite the transaction starts with `BEGIN IMMEDIATE`, so writes are applied one at a time and two orders can never both take the last slot. A test races 30 parallel orders for 3 slots.
@@ -141,8 +142,8 @@ src/StoreOrderIntake/
   Rules/           CapacityResolver, CarrierDeadlines, OrderEvaluator (business rules, no I/O)
   Intake/          OmsMessage, IntakeProcessor (one transaction per message), IntakeWorker, DecisionPublisher
   Data/            EF Core DbContext and tables
-  Api/             GET /stores/{storeId}/capacity/{date}
-  Program.cs       wiring, startup, other endpoints
+  Controllers/     CapacityController: GET /stores/{storeId}/capacity/{date}
+  Program.cs       wiring and startup (creates the database, queues the OMS messages)
 tests/StoreOrderIntake.Tests/   rules, processor, provided-messages and API tests
 data/            provided assessment inputs (unchanged)
 docs/ai/         AI usage notes and key prompts

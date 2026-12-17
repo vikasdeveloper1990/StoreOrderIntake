@@ -12,7 +12,7 @@ It also serves `GET /stores/{storeId}/capacity/{date}`.
 - `src/StoreOrderIntake/Rules`: business rules (`CapacityResolver`, `CarrierDeadlines`, `OrderEvaluator`). No database or clock access.
 - `src/StoreOrderIntake/Intake`: `IntakeProcessor` (one transaction per message), `IntakeWorker` (partitioned consumers), `DecisionPublisher` (outbox → file)
 - `src/StoreOrderIntake/Data`: EF Core SQLite model
-- `src/StoreOrderIntake/Api`: capacity endpoint. The other endpoints are in `Program.cs`.
+- `src/StoreOrderIntake/Controllers`: `CapacityController`, the only endpoint (`GET /stores/{storeId}/capacity/{date}`)
 - `tests/StoreOrderIntake.Tests`: xUnit tests. `ProvidedMessagesTests` pins the outcome of every message in `data/order-messages.json`.
 - `data/`: the provided inputs. **Do not edit them.**
 

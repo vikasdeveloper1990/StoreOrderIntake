@@ -87,42 +87,17 @@ public class ApiTests : IClassFixture<ApiTests.App>
     [Theory]
     [InlineData("/stores/999/capacity/2026-11-23", HttpStatusCode.NotFound)]
     [InlineData("/stores/101/capacity/not-a-date", HttpStatusCode.BadRequest)]
-    [InlineData("/orders/O-NOPE", HttpStatusCode.NotFound)]
     public async Task Bad_requests(string url, HttpStatusCode expected)
     {
         Assert.Equal(expected, (await _app.CreateClient().GetAsync(url)).StatusCode);
     }
 
     [Fact]
-    public async Task Feed_results_are_stored_per_order()
+    public async Task OpenApi_document_lists_the_capacity_endpoint()
     {
-        var order = await _app.CreateClient().GetFromJsonAsync<JsonElement>("/orders/O-1003");
+        var document = await _app.CreateClient().GetStringAsync("/openapi/v1.json");
 
-        Assert.Equal(2, order.GetProperty("version").GetInt32()); // v1 arrived later and was ignored
-        Assert.Equal("Accepted", order.GetProperty("status").GetString());
-    }
-
-    [Fact]
-    public async Task Posted_message_is_processed()
-    {
-        var client = _app.CreateClient();
-        var response = await client.PostAsJsonAsync("/messages", new
-        {
-            messageId = "m-api", type = "OrderCreated", orderId = "O-API", version = 1, sentAt = "2026-12-01T12:00:00Z",
-            payload = new { storeId = "245", carrier = "PARCEL", shipDate = "2026-12-02", items = new[] { new { sku = "X", qty = 2 } } },
-        });
-
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        await WaitUntil(() => client.GetAsync("/orders/O-API").Result.IsSuccessStatusCode);
-    }
-
-    [Fact]
-    public async Task Unreadable_message_is_a_bad_request()
-    {
-        var response = await _app.CreateClient().PostAsync("/messages",
-            new StringContent("""{"messageId":"m-bad","version":"one"}""", System.Text.Encoding.UTF8, "application/json"));
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("/stores/{storeId}/capacity/{date}", document);
     }
 
     private static async Task WaitUntil(Func<bool> condition)
