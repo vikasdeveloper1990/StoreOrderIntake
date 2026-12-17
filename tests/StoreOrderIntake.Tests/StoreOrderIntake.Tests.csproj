@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -14,9 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\StoreOrderIntake.Api\StoreOrderIntake.Api.csproj" />
-    <ProjectReference Include="..\..\src\StoreOrderIntake.Infrastructure\StoreOrderIntake.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\StoreOrderIntake.Domain\StoreOrderIntake.Domain.csproj" />
+    <ProjectReference Include="..\..\src\StoreOrderIntake\StoreOrderIntake.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,8 +1,6 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/StoreOrderIntake.Api/StoreOrderIntake.Api.csproj" />
-    <Project Path="src/StoreOrderIntake.Domain/StoreOrderIntake.Domain.csproj" />
-    <Project Path="src/StoreOrderIntake.Infrastructure/StoreOrderIntake.Infrastructure.csproj" />
+    <Project Path="src/StoreOrderIntake/StoreOrderIntake.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/StoreOrderIntake.Tests/StoreOrderIntake.Tests.csproj" />

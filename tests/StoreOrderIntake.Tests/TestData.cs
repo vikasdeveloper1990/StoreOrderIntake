@@ -1,23 +1,44 @@
-using StoreOrderIntake.Domain.Configuration;
-using StoreOrderIntake.Domain.Decisions;
+using System.Text.Json;
+using StoreOrderIntake.Configuration;
+using StoreOrderIntake.Intake;
+using StoreOrderIntake.Rules;
 
 namespace StoreOrderIntake.Tests;
 
-internal static class TestData
+/// <summary>Helpers built on the provided assessment data.</summary>
+public static class TestData
 {
-    public static string DataPath(string file) => Path.Combine(AppContext.BaseDirectory, "data", file);
+    public static readonly CapacityConfig Config = CapacityConfig.Load(DataFile("capacity-config.json"));
 
-    /// <summary>The provided assessment config, loaded the same way the app loads it.</summary>
-    public static CapacityConfig Config { get; } = CapacityConfigLoader.LoadFromFile(DataPath("capacity-config.json"));
+    public static string DataFile(string name) => Path.Combine(AppContext.BaseDirectory, "data", name);
 
-    public static StoreConfig Store(string id) => Config.FindStore(id)!;
-    public static CarrierConfig Carrier(string code) => Config.FindCarrier(code)!;
+    public static List<OmsMessage> ProvidedMessages() =>
+        JsonSerializer.Deserialize<List<OmsMessage>>(File.ReadAllText(DataFile("order-messages.json")), JsonSerializerOptions.Web)!;
 
-    public static DateOnly D(string yyyyMmDd) => DateOnly.ParseExact(yyyyMmDd, "yyyy-MM-dd");
-    public static DateTimeOffset Utc(string iso) => DateTimeOffset.Parse(iso, null, System.Globalization.DateTimeStyles.AssumeUniversal);
+    public static Store Store(string id) => Config.FindStore(id)!;
 
-    public static OrderRequest Order(
-        string store = "101", string carrier = "PARCEL", string shipDate = "2026-11-23", int qty = 1,
-        string orderId = "O-T", int version = 1) =>
-        new(orderId, version, store, carrier, D(shipDate), [new OrderLine("SKU-1", qty)]);
+    public static DateOnly Date(string value) => DateOnly.Parse(value);
+
+    public static DateTimeOffset Utc(string value) => DateTimeOffset.Parse(value);
+
+    public static Order Order(string store = "101", string carrier = "PARCEL", string shipDate = "2026-11-23", int qty = 1) =>
+        new(store, carrier, Date(shipDate), [new OrderLine("SKU-1", qty)]);
+
+    public static OmsMessage Message(
+        string messageId, string orderId, int version = 1, int qty = 1, string shipDate = "2026-11-23",
+        string store = "101", string carrier = "PARCEL", string sentAt = "2026-11-22T14:00:00Z") => new()
+    {
+        MessageId = messageId,
+        OrderId = orderId,
+        Version = version,
+        Type = version == 1 ? "OrderCreated" : "OrderUpdated",
+        SentAt = Utc(sentAt),
+        Payload = new OmsPayload
+        {
+            StoreId = store,
+            Carrier = carrier,
+            ShipDate = shipDate,
+            Items = [new OmsItem { Sku = "SKU-1", Qty = qty }],
+        },
+    };
 }

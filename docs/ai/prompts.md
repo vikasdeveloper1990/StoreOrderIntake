@@ -26,6 +26,13 @@ These are the prompts I gave Claude Code, in order, with what each one produced.
 
    It set a repo-local Git identity, so the global (work) config is untouched.
 
+5. **Simplify**
+   > The code is written in a very complex way. Write it the way we usually do in production: simpler, easier
+   > to understand and readable. Write only what's necessary and asked for, covering all edge cases. Don't bloat the code.
+
+   It collapsed the code into one project, removed the abstractions that weren't needed, kept every rule, and
+   added edge-case tests (for example, a rejected order accepted by a later update, and each unusable-envelope case).
+
 ## Prompts I'd reuse to extend it live
 - "Add an `OrderCancelled` message type that releases committed load. Follow AGENTS.md, add tests first."
 - "Make the cutoff exclusive (`sentAt >= cutoff` is late) and update the boundary tests and README assumption."

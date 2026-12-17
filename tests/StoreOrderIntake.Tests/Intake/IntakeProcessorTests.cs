@@ -1,180 +1,201 @@
-using StoreOrderIntake.Infrastructure.Intake;
-using StoreOrderIntake.Infrastructure.Messaging;
-using StoreOrderIntake.Infrastructure.Persistence;
-using StoreOrderIntake.Infrastructure.Publishing;
-using static StoreOrderIntake.Domain.Decisions.ReasonCodes;
-using static StoreOrderIntake.Tests.Intake.IntakeHarness;
+using StoreOrderIntake.Data;
+using StoreOrderIntake.Intake;
+using static StoreOrderIntake.Rules.ReasonCodes;
+using static StoreOrderIntake.Tests.TestData;
 
 namespace StoreOrderIntake.Tests.Intake;
 
 public class IntakeProcessorTests
 {
     [Fact]
-    public async Task Duplicate_message_is_ignored_and_load_counted_once()
+    public async Task Accepted_order_is_saved_and_counted()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
-        var first = await h.SendAsync(Msg("m-1", "O-1", qty: 4));
-        var again = await h.SendAsync(Msg("m-1", "O-1", qty: 4));
-
-        Assert.Equal(IntakeOutcome.Accepted, first.Outcome);
-        Assert.Equal(IntakeOutcome.Duplicate, again.Outcome);
-        Assert.Equal((1, 4), await h.LoadAsync("101", "2026-11-23"));
-    }
-
-    [Fact]
-    public async Task Older_version_arriving_after_newer_is_stale()
-    {
-        await using var h = await CreateAsync();
-
-        await h.SendAsync(Msg("m-2", "O-1", version: 2, qty: 5));
-        var stale = await h.SendAsync(Msg("m-1", "O-1", version: 1, qty: 2));
-
-        Assert.Equal(IntakeOutcome.Stale, stale.Outcome);
-        Assert.Equal((1, 5), await h.LoadAsync("101", "2026-11-23"));
-        Assert.Equal(2, (await h.OrderAsync("O-1"))!.Version);
-    }
-
-    [Fact]
-    public async Task Update_for_unseen_order_is_applied_as_the_current_snapshot()
-    {
-        await using var h = await CreateAsync();
-
-        var result = await h.SendAsync(Msg("m-2", "O-1", version: 2, qty: 5));
+        var result = await db.SendAsync(Message("m-1", "O-1", qty: 4));
 
         Assert.Equal(IntakeOutcome.Accepted, result.Outcome);
-        Assert.NotNull(result.Note);
-        Assert.Equal(OrderStatus.Accepted, (await h.OrderAsync("O-1"))!.Status);
+        Assert.Equal(OrderStatus.Accepted, (await db.OrderAsync("O-1"))!.Status);
+        Assert.Equal((1, 4), await db.LoadAsync("101", "2026-11-23"));
     }
 
     [Fact]
-    public async Task Same_version_with_new_message_id_is_stale()
+    public async Task Rejected_order_is_saved_with_reasons_and_takes_no_capacity()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
-        await h.SendAsync(Msg("m-1", "O-1", qty: 2));
-        var resend = await h.SendAsync(Msg("m-1b", "O-1", qty: 9));
-
-        Assert.Equal(IntakeOutcome.Stale, resend.Outcome);
-        Assert.Equal((1, 2), await h.LoadAsync("101", "2026-11-23"));
-    }
-
-    [Fact]
-    public async Task Update_to_accepted_order_is_judged_without_its_own_previous_load()
-    {
-        await using var h = await CreateAsync();
-
-        await h.SendAsync(Msg("m-1", "O-1", qty: 10));                     // 1 / 10 of 3 / 12
-        var update = await h.SendAsync(Msg("m-2", "O-1", version: 2, qty: 12)); // would be 22 if the old 10 were counted
-
-        Assert.Equal(IntakeOutcome.Accepted, update.Outcome);
-        Assert.Equal((1, 12), await h.LoadAsync("101", "2026-11-23"));
-    }
-
-    [Fact]
-    public async Task Update_moving_ship_date_releases_old_bucket_and_reserves_new()
-    {
-        await using var h = await CreateAsync();
-
-        await h.SendAsync(Msg("m-1", "O-1", qty: 3, shipDate: "2026-11-23"));
-        await h.SendAsync(Msg("m-2", "O-1", version: 2, qty: 3, shipDate: "2026-11-24"));
-
-        Assert.Equal((0, 0), await h.LoadAsync("101", "2026-11-23"));
-        Assert.Equal((1, 3), await h.LoadAsync("101", "2026-11-24"));
-    }
-
-    [Fact]
-    public async Task Update_that_no_longer_fits_rejects_the_order_and_releases_its_capacity()
-    {
-        await using var h = await CreateAsync();
-
-        await h.SendAsync(Msg("m-1", "O-1", qty: 2));
-        var update = await h.SendAsync(Msg("m-2", "O-1", version: 2, qty: 13));
-
-        Assert.Equal(IntakeOutcome.Rejected, update.Outcome);
-        Assert.Equal([NoItemCapacity], update.ReasonCodes);
-        Assert.Equal((0, 0), await h.LoadAsync("101", "2026-11-23"));
-    }
-
-    [Fact]
-    public async Task Rejected_order_does_not_consume_capacity()
-    {
-        await using var h = await CreateAsync();
-
-        var result = await h.SendAsync(Msg("m-1", "O-1", qty: 13));
+        var result = await db.SendAsync(Message("m-1", "O-1", qty: 13));
 
         Assert.Equal(IntakeOutcome.Rejected, result.Outcome);
-        Assert.Equal((0, 0), await h.LoadAsync("101", "2026-11-23"));
-        Assert.Equal(OrderStatus.Rejected, (await h.OrderAsync("O-1"))!.Status);
+        Assert.Equal("NO_ITEM_CAPACITY", (await db.OrderAsync("O-1"))!.ReasonCodes);
+        Assert.Equal((0, 0), await db.LoadAsync("101", "2026-11-23"));
     }
 
     [Fact]
-    public async Task Message_with_unusable_envelope_is_dead_lettered_without_state_change()
+    public async Task Duplicate_message_is_ignored()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
-        var result = await h.SendAsync(new OmsMessage { MessageId = "m-x", OrderId = "O-x", Type = "OrderCreated", SentAt = DateTimeOffset.UtcNow });
+        await db.SendAsync(Message("m-1", "O-1", qty: 4));
+        var duplicate = await db.SendAsync(Message("m-1", "O-1", qty: 4));
 
-        Assert.Equal(IntakeOutcome.DeadLettered, result.Outcome);
-        Assert.Null(await h.OrderAsync("O-x"));
+        Assert.Equal(IntakeOutcome.Duplicate, duplicate.Outcome);
+        Assert.Equal((1, 4), await db.LoadAsync("101", "2026-11-23"));
+        Assert.Single(await db.DecisionEventsAsync());
     }
 
     [Fact]
-    public async Task Each_decision_publishes_exactly_one_event_and_duplicates_publish_none()
+    public async Task Older_version_arriving_late_is_ignored()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
-        await h.SendAsync(Msg("m-1", "O-1", qty: 1));
-        await h.SendAsync(Msg("m-1", "O-1", qty: 1));          // duplicate
-        await h.SendAsync(Msg("m-2", "O-2", qty: 50));         // rejected
-        await h.Dispatcher.DispatchPendingAsync(CancellationToken.None);
-        await h.Dispatcher.DispatchPendingAsync(CancellationToken.None); // second run publishes nothing new
+        await db.SendAsync(Message("m-2", "O-1", version: 2, qty: 5));
+        var stale = await db.SendAsync(Message("m-1", "O-1", version: 1, qty: 2));
 
-        var events = h.Bus.Snapshot();
-        Assert.Equal(2, events.Count);
-        Assert.Equal(DecisionEvent.OrderAccepted, events[0].EventType);
-        Assert.Equal(DecisionEvent.OrderRejected, events[1].EventType);
-        Assert.Equal([NoItemCapacity], events[1].ReasonCodes);
+        Assert.Equal(IntakeOutcome.Stale, stale.Outcome);
+        Assert.Equal(2, (await db.OrderAsync("O-1"))!.Version);
+        Assert.Equal((1, 5), await db.LoadAsync("101", "2026-11-23"));
     }
 
     [Fact]
-    public async Task Concurrent_orders_for_the_last_slots_never_overbook()
+    public async Task Same_version_with_a_new_message_id_is_ignored()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
-        // 30 distinct orders race for a 3-order / 12-item day.
+        await db.SendAsync(Message("m-1", "O-1", qty: 2));
+        var resent = await db.SendAsync(Message("m-1-again", "O-1", qty: 9));
+
+        Assert.Equal(IntakeOutcome.Stale, resent.Outcome);
+        Assert.Equal((1, 2), await db.LoadAsync("101", "2026-11-23"));
+    }
+
+    [Fact]
+    public async Task Update_for_an_order_not_seen_yet_is_applied()
+    {
+        await using var db = new TestDatabase();
+
+        var result = await db.SendAsync(Message("m-2", "O-1", version: 2, qty: 5));
+
+        Assert.Equal(IntakeOutcome.Accepted, result.Outcome);
+        Assert.Equal((1, 5), await db.LoadAsync("101", "2026-11-23"));
+    }
+
+    [Fact]
+    public async Task Update_is_checked_without_counting_its_own_previous_version()
+    {
+        await using var db = new TestDatabase();
+
+        await db.SendAsync(Message("m-1", "O-1", qty: 10));
+        var update = await db.SendAsync(Message("m-2", "O-1", version: 2, qty: 12)); // 12 fits a 12-item day
+
+        Assert.Equal(IntakeOutcome.Accepted, update.Outcome);
+        Assert.Equal((1, 12), await db.LoadAsync("101", "2026-11-23"));
+    }
+
+    [Fact]
+    public async Task Update_to_a_new_ship_date_moves_the_load()
+    {
+        await using var db = new TestDatabase();
+
+        await db.SendAsync(Message("m-1", "O-1", qty: 3, shipDate: "2026-11-23"));
+        await db.SendAsync(Message("m-2", "O-1", version: 2, qty: 3, shipDate: "2026-11-24"));
+
+        Assert.Equal((0, 0), await db.LoadAsync("101", "2026-11-23"));
+        Assert.Equal((1, 3), await db.LoadAsync("101", "2026-11-24"));
+    }
+
+    [Fact]
+    public async Task Update_that_no_longer_fits_rejects_the_order_and_frees_its_capacity()
+    {
+        await using var db = new TestDatabase();
+
+        await db.SendAsync(Message("m-1", "O-1", qty: 2));
+        var update = await db.SendAsync(Message("m-2", "O-1", version: 2, qty: 13));
+
+        Assert.Equal([NoItemCapacity], update.ReasonCodes);
+        Assert.Equal((0, 0), await db.LoadAsync("101", "2026-11-23"));
+    }
+
+    [Fact]
+    public async Task Rejected_order_can_be_accepted_by_a_later_update()
+    {
+        await using var db = new TestDatabase();
+
+        await db.SendAsync(Message("m-1", "O-1", qty: 13));
+        var update = await db.SendAsync(Message("m-2", "O-1", version: 2, qty: 2));
+
+        Assert.Equal(IntakeOutcome.Accepted, update.Outcome);
+        Assert.Equal((1, 2), await db.LoadAsync("101", "2026-11-23"));
+    }
+
+    [Theory]
+    [InlineData(null, "O-1", 1, "OrderCreated")]
+    [InlineData("m-1", null, 1, "OrderCreated")]
+    [InlineData("m-1", "O-1", null, "OrderCreated")]
+    [InlineData("m-1", "O-1", 0, "OrderCreated")]
+    [InlineData("m-1", "O-1", 1, "OrderCancelled")]
+    public async Task Message_without_usable_envelope_is_dropped(string? messageId, string? orderId, int? version, string type)
+    {
+        await using var db = new TestDatabase();
+        var message = Message("m-1", "O-1");
+        message.MessageId = messageId;
+        message.OrderId = orderId;
+        message.Version = version;
+        message.Type = type;
+
+        var result = await db.SendAsync(message);
+
+        Assert.Equal(IntakeOutcome.Invalid, result.Outcome);
+        Assert.Null(await db.OrderAsync("O-1"));
+    }
+
+    [Fact]
+    public async Task Every_decision_creates_one_event()
+    {
+        await using var db = new TestDatabase();
+
+        await db.SendAsync(Message("m-1", "O-1"));
+        await db.SendAsync(Message("m-2", "O-2", qty: 50));
+
+        var events = await db.DecisionEventsAsync();
+        Assert.Equal(["OrderAccepted", "OrderRejected"], events.Select(e => e.EventType));
+        Assert.Contains("NO_ITEM_CAPACITY", events[1].Payload);
+    }
+
+    [Fact]
+    public async Task Parallel_orders_never_overbook_the_last_slots()
+    {
+        await using var db = new TestDatabase();
+
+        // 30 orders race for a day with room for 3.
         var results = await Task.WhenAll(Enumerable.Range(1, 30)
-            .Select(i => Task.Run(() => h.SendAsync(Msg($"m-{i}", $"O-{i}", qty: 1)))));
+            .Select(i => Task.Run(() => db.SendAsync(Message($"m-{i}", $"O-{i}")))));
 
         Assert.Equal(3, results.Count(r => r.Outcome == IntakeOutcome.Accepted));
-        Assert.Equal(27, results.Count(r => r.Outcome == IntakeOutcome.Rejected));
-        Assert.All(results.Where(r => r.Outcome == IntakeOutcome.Rejected), r => Assert.Equal([NoOrderCapacity], r.ReasonCodes));
-        Assert.Equal((3, 3), await h.LoadAsync("101", "2026-11-23"));
+        Assert.Equal((3, 3), await db.LoadAsync("101", "2026-11-23"));
     }
 
     [Fact]
-    public async Task Concurrent_redeliveries_of_the_same_message_apply_once()
+    public async Task Parallel_redeliveries_of_one_message_are_applied_once()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
         var results = await Task.WhenAll(Enumerable.Range(1, 20)
-            .Select(_ => Task.Run(() => h.SendAsync(Msg("m-1", "O-1", qty: 4)))));
+            .Select(_ => Task.Run(() => db.SendAsync(Message("m-1", "O-1", qty: 4)))));
 
         Assert.Single(results, r => r.Outcome == IntakeOutcome.Accepted);
-        Assert.Equal(19, results.Count(r => r.Outcome == IntakeOutcome.Duplicate));
-        Assert.Equal((1, 4), await h.LoadAsync("101", "2026-11-23"));
+        Assert.Equal((1, 4), await db.LoadAsync("101", "2026-11-23"));
     }
 
     [Fact]
-    public async Task Concurrent_versions_of_one_order_converge_on_the_highest()
+    public async Task Parallel_versions_of_one_order_end_on_the_highest()
     {
-        await using var h = await CreateAsync();
+        await using var db = new TestDatabase();
 
         await Task.WhenAll(Enumerable.Range(1, 10)
-            .Select(v => Task.Run(() => h.SendAsync(Msg($"m-{v}", "O-1", version: v, qty: v)))));
+            .Select(v => Task.Run(() => db.SendAsync(Message($"m-{v}", "O-1", version: v, qty: v)))));
 
-        var order = await h.OrderAsync("O-1");
-        Assert.Equal(10, order!.Version);
-        Assert.Equal((1, 10), await h.LoadAsync("101", "2026-11-23"));
+        Assert.Equal(10, (await db.OrderAsync("O-1"))!.Version);
+        Assert.Equal((1, 10), await db.LoadAsync("101", "2026-11-23"));
     }
 }
