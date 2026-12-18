@@ -27,7 +27,9 @@ public class IntakeWorker(IOrderIntakeService intakeService, IOptions<IntakeOpti
         foreach (var partition in partitions)
             partition.Writer.Complete();
 
-        await Task.WhenAll(partitions.Select(p => ConsumeAsync(p.Reader, stoppingToken)));
+        // Task.Run gives each partition its own thread. Without it the consumers would take turns, because
+        // SQLite's async calls finish synchronously and an async method only yields at a real wait.
+        await Task.WhenAll(partitions.Select(p => Task.Run(() => ConsumeAsync(p.Reader, stoppingToken), stoppingToken)));
     }
 
     private async Task<List<OmsMessage>> ReadMessagesAsync(CancellationToken ct)

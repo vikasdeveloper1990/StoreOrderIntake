@@ -34,6 +34,11 @@ transaction), so any assistant changing the code later keeps them.
 - **Layering was too thin after the simplification.** The capacity controller used the `DbContext` directly and
   models were mixed into the classes that used them. On review I asked for a service layer behind interfaces and a
   `Models/` folder with one type per file. The tests were only renamed, and all 65 still pass.
+- **The partitions were not actually parallel.** Walking through `IntakeWorker` line by line, I asked whether it
+  processed one partition after another. A measurement harness showed it did: one thread, one message at a time.
+  SQLite's async calls complete synchronously, so each `ConsumeAsync` ran its whole partition before the next one
+  started. Starting each consumer with `Task.Run` fixed it, and a new worker test fails on the old code
+  (`max in flight was 1`) and passes on the fix. The 16 outcomes did not change.
 - **Visibility.** A test called an `internal` helper before `InternalsVisibleTo` was added. The compiler caught it.
 - **Its own output was mixed into the repo.** When the session moved into this folder, the app copied the planning
   notes into the repo root. They were removed, because a hand-written "answer key" next to the code isn't evidence the

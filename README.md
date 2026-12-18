@@ -38,10 +38,11 @@ curl http://localhost:5199/stores/101/capacity/2026-11-23
 dotnet test
 ```
 
-There are 65 tests:
+There are 66 tests:
 - **Rules:** capacity precedence and effective dating, DST and time zones, the cutoff boundary, every reason code, multiple codes together, and invalid orders.
 - **Processor, on a real SQLite file:** duplicates, stale versions, an update before its create, updates that grow, move or no longer fit, a rejected order accepted by a later update, unusable messages, the decision events, and parallel contention.
 - **Provided messages:** all 16 messages replayed in order, plus the final committed load. Replaying the feed a second time changes nothing.
+- **Worker:** partitions really run at the same time, and messages for one store and date keep their arrival order.
 - **API:** the whole app via `WebApplicationFactory`, including the capacity response, the 400 and 404 responses, and the OpenAPI document.
 
 ## Outcome of every message in `order-messages.json`
@@ -99,7 +100,7 @@ There are 14 decision events. The duplicate and the stale message publish nothin
 - **The rules are plain functions.** `OrderEvaluator.Evaluate(order, sentAt, committedOrders, committedItems)` reads no clock and touches no database. That makes it easy to unit test and to change in a live session. It checks every rule and returns every failing code.
 - **Time zones:** cutoffs are worked out as wall-clock time in the store's IANA time zone on the ship date (`TimeZoneInfo`), so daylight saving is handled. `sentAt` is the only "now".
 - **One transaction per message.** `OrderIntakeService` checks the messageId (duplicates), checks the version (stale), gives back the capacity held by the order's previous version, decides, and then saves the order, the committed load, the processed messageId and the decision event together. On SQLite the transaction starts with `BEGIN IMMEDIATE`, so writes are applied one at a time and two orders can never both take the last slot. A test races 30 parallel orders for 3 slots.
-- **Parallel, but ordered where it matters.** `IntakeWorker` sends each message to one of N partitions by **store + ship date**. Partitions run in parallel, and each partition handles its messages in arrival order, which is how Service Bus sessions behave. Trade-off: a single busy store and date (Black Friday) gets one consumer, but those orders compete for the same slots and can't be decided in parallel anyway.
+- **Parallel, but ordered where it matters.** `IntakeWorker` sends each message to one of N partitions by **store + ship date**. Each partition's consumer is started with `Task.Run`, so partitions run in parallel even though SQLite's async calls complete synchronously, and each partition handles its messages in arrival order, which is how Service Bus sessions behave. Trade-off: a single busy store and date (Black Friday) gets one consumer, but those orders compete for the same slots and can't be decided in parallel anyway.
 - **Outbox for decisions.** Each decision event is saved in the same transaction as the decision, and `OutboxWorker` publishes pending events through `IDecisionPublisher`. Today that is `FileDecisionPublisher`, which writes a JSON-lines file. Moving to Service Bus means adding one new implementation and registering it. A decision is never published without being saved, and never lost after it is saved. Delivery is at-least-once, so OMS should dedupe on `(orderId, version)`.
 - **SQLite with EF Core:** no setup, but real transactions and keys. Trade-offs: one writer at a time, and `EnsureCreated` instead of migrations. Both change in production (see Azure).
 - **Left out on purpose** (time-boxed): Blazor UI, authentication, config reload, cancellations, and metrics beyond logs.
