@@ -72,21 +72,21 @@ public class OrderIntakeService(IDbContextFactory<IntakeDbContext> dbFactory, Or
             previousLoad.Items -= existing.ItemCount;
         }
 
-        CommittedLoad? load = null;
+        CommittedLoad? storeCommitedLoad = null;
         if (order.StoreId != null && order.ShipDate != null)
-            load = await db.CommittedLoads.FindAsync([order.StoreId, order.ShipDate.Value], ct);
+            storeCommitedLoad = await db.CommittedLoads.FindAsync([order.StoreId, order.ShipDate.Value], ct);
 
-        var decision = evaluator.Evaluate(order, message.SentAt!.Value, load?.Orders ?? 0, load?.Items ?? 0);
+        var decision = evaluator.Evaluate(order, message.SentAt!.Value, storeCommitedLoad?.Orders ?? 0, storeCommitedLoad?.Items ?? 0);
 
         if (decision.Accepted)
         {
-            if (load == null)
+            if (storeCommitedLoad == null)
             {
-                load = new CommittedLoad { StoreId = order.StoreId!, ShipDate = order.ShipDate!.Value };
-                db.CommittedLoads.Add(load);
+                storeCommitedLoad = new CommittedLoad { StoreId = order.StoreId!, ShipDate = order.ShipDate!.Value };
+                db.CommittedLoads.Add(storeCommitedLoad);
             }
-            load.Orders += 1;
-            load.Items += order.ItemCount;
+            storeCommitedLoad.Orders += 1;
+            storeCommitedLoad.Items += order.ItemCount;
         }
 
         if (existing == null)

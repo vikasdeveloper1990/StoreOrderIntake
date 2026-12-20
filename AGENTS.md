@@ -8,6 +8,19 @@ order and processed in parallel. It accepts or rejects each order against store 
 saves the order, the decision and the committed load, and publishes `OrderAccepted` / `OrderRejected`.
 It also serves `GET /stores/{storeId}/capacity/{date}`.
 
+## Commands
+- Build: `dotnet build` (`Directory.Build.props` sets `TreatWarningsAsErrors`, so a warning fails the build)
+- Run: `dotnet run --project src/StoreOrderIntake`. The API is on http://localhost:5199 and Swagger UI is at `/swagger`. Each run deletes and recreates `intake.db`, clears `out/decisions.jsonl`, and replays `data/order-messages.json`.
+- All tests: `dotnet test`
+- One class or test: `dotnet test --filter "FullyQualifiedName~OrderEvaluatorTests"` or `--filter "FullyQualifiedName~OrderEvaluatorTests.<MethodName>"`
+
+## How it fits together
+- `IntakeWorker` reads the messages file, which stands in for the OMS queue. It hashes each message to one of `Intake:Partitions` channels by **store + ship date**. Channels run in parallel, and each channel keeps arrival order, the way Service Bus sessions do.
+- `OrderIntakeService.ProcessAsync` handles one message in one transaction, which on SQLite starts with `BEGIN IMMEDIATE`. In order, it checks for a duplicate (`ProcessedMessage`) and a stale version, gives back the capacity held by the order's previous version, runs `OrderEvaluator`, and then saves the order, the `CommittedLoad`, the processed id and a `DecisionEvent` (the outbox row) together.
+- `OutboxWorker` drains pending `DecisionEvent`s through `IDecisionPublisher`, which is `FileDecisionPublisher` today. To publish to a real bus, add a new implementation and register it. Never publish from inside the intake transaction.
+- `CapacityConfig` is loaded once at startup from `data/capacity-config.json` and registered as a singleton.
+- Tests: `TestDatabase` gives each test its own SQLite **file** (not in-memory), so parallel calls use separate connections. `TestData` loads the real `data/` files, which the test project copies to its output. `ApiTests` runs the whole app through `WebApplicationFactory<Program>`. If a change alters the outcome of a provided message, update both `ProvidedMessagesTests` and the outcome table in `README.md`.
+
 ## Layout
 - `src/StoreOrderIntake/Controllers`: `CapacityController`, the only endpoint (`GET /stores/{storeId}/capacity/{date}`). It calls `ICapacityService` only.
 - `src/StoreOrderIntake/Services`: `CapacityService`, `OrderIntakeService` (one transaction per message), `FileDecisionPublisher`. Each has an interface and is registered in `Program.cs`.

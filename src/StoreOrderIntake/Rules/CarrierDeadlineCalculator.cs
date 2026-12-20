@@ -15,8 +15,8 @@ public static class CarrierDeadlineCalculator
         var pickupStart = shipDate.ToDateTime(TimeOnly.ParseExact(carrier.PickupWindow.Start, "HH:mm", CultureInfo.InvariantCulture));
 
         return new CarrierDeadlines(
-            OrderCutoff: ToStoreTime(pickupStart.AddMinutes(-carrier.FulfillmentBufferMinutes), storeTimeZone),
-            StagingDeadline: ToStoreTime(pickupStart.AddMinutes(-carrier.StagingBufferMinutes), storeTimeZone));
+            orderCutoff: ToStoreTime(pickupStart.AddMinutes(-carrier.FulfillmentBufferMinutes), storeTimeZone),
+            stagingDeadline: ToStoreTime(pickupStart.AddMinutes(-carrier.StagingBufferMinutes), storeTimeZone));
     }
 
     private static DateTimeOffset ToStoreTime(DateTime localTime, TimeZoneInfo timeZone) =>

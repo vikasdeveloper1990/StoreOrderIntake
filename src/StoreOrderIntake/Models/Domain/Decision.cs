@@ -1,3 +1,14 @@
 namespace StoreOrderIntake.Models.Domain;
 
-public record Decision(bool Accepted, List<string> ReasonCodes);
+/// <summary>The result of checking an order against the rules.</summary>
+public record Decision
+{
+    public bool Accepted { get; init; }
+    public List<string> ReasonCodes { get; init; } // empty when accepted
+
+    public Decision(bool accepted, List<string> reasonCodes)
+    {
+        Accepted = accepted;
+        ReasonCodes = reasonCodes;
+    }
+}

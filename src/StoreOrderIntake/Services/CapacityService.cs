@@ -17,9 +17,9 @@ public class CapacityService(CapacityConfig config, IDbContextFactory<IntakeDbCo
         var capacity = CapacityResolver.Resolve(store, date);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var load = await db.CommittedLoads.FindAsync([storeId, date], ct);
-        var committedOrders = load?.Orders ?? 0;
-        var committedItems = load?.Items ?? 0;
+        var storeComittedLoads = await db.CommittedLoads.FindAsync([storeId, date], ct);
+        var committedOrders = storeComittedLoads?.Orders ?? 0;
+        var committedItems = storeComittedLoads?.Items ?? 0;
 
         var carriers = store.Carriers
             .Select(code => config.FindCarrier(code))
@@ -27,26 +27,30 @@ public class CapacityService(CapacityConfig config, IDbContextFactory<IntakeDbCo
             .Select(carrier =>
             {
                 var deadlines = CarrierDeadlineCalculator.Calculate(carrier, date, store.GetTimeZone());
-                return new CarrierDeadlineResponse(
-                    carrier.CarrierCode,
-                    Available: !carrier.BlackoutDates.Contains(date),
-                    deadlines.OrderCutoff,
-                    deadlines.OrderCutoff.UtcDateTime,
-                    deadlines.StagingDeadline,
-                    deadlines.StagingDeadline.UtcDateTime);
+                return new CarrierDeadlineResponse
+                {
+                    Carrier = carrier.CarrierCode,
+                    Available = !carrier.BlackoutDates.Contains(date),
+                    OrderCutoffLocal = deadlines.OrderCutoff,
+                    OrderCutoffUtc = deadlines.OrderCutoff.UtcDateTime,
+                    StagingDeadlineLocal = deadlines.StagingDeadline,
+                    StagingDeadlineUtc = deadlines.StagingDeadline.UtcDateTime,
+                };
             })
             .ToList();
 
-        return new CapacityResponse(
-            storeId,
-            date,
-            capacity.Source,
-            capacity.MaxOrders,
-            capacity.MaxItems,
-            committedOrders,
-            committedItems,
-            RemainingOrders: Math.Max(0, capacity.MaxOrders - committedOrders),
-            RemainingItems: Math.Max(0, capacity.MaxItems - committedItems),
-            carriers);
+        return new CapacityResponse
+        {
+            StoreId = storeId,
+            Date = date,
+            CapacitySource = capacity.Source,
+            MaxOrders = capacity.MaxOrders,
+            MaxItems = capacity.MaxItems,
+            CommittedOrders = committedOrders,
+            CommittedItems = committedItems,
+            RemainingOrders = Math.Max(0, capacity.MaxOrders - committedOrders),
+            RemainingItems = Math.Max(0, capacity.MaxItems - committedItems),
+            Carriers = carriers,
+        };
     }
 }
