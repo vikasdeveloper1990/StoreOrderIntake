@@ -33,7 +33,18 @@ public class ApiTests : IClassFixture<ApiTests.App>
         public Task InitializeAsync()
         {
             _ = Server;
-            return WaitUntil(() => File.Exists(DecisionsFile) && File.ReadAllLines(DecisionsFile).Length >= 14);
+            return WaitUntil(() => File.Exists(DecisionsFile) && CountPublishedLines() >= 14);
+        }
+
+        // The outbox worker may be appending while we poll, so share the file with the writer instead of
+        // File.ReadAllLines, which on Windows fails with an IOException while the file is open for writing.
+        private int CountPublishedLines()
+        {
+            using var stream = new FileStream(DecisionsFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            var count = 0;
+            while (reader.ReadLine() is not null) count++;
+            return count;
         }
 
         async Task IAsyncLifetime.DisposeAsync()
