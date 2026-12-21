@@ -45,7 +45,10 @@ static async Task CreateDatabaseAsync(WebApplication app)
     if (options.ResetDatabaseOnStartup)
     {
         await db.Database.EnsureDeletedAsync();
-        File.Delete(Path.GetFullPath(options.DecisionsFile)); // the published decisions belong to the old database
+        // The published decisions belong to the old database. On a fresh clone the out folder doesn't exist yet.
+        var decisionsFile = Path.GetFullPath(options.DecisionsFile);
+        if (File.Exists(decisionsFile))
+            File.Delete(decisionsFile);
     }
     await db.Database.EnsureCreatedAsync();
 }
